@@ -1,57 +1,86 @@
 # GBlog
 
-GBlog is a site to visualize my odd method of taking notes and connecting thoughts.
+The source for [travis.giggy.com](https://travis.giggy.com), a site that visualizes my odd method of taking notes and connecting thoughts.
 
-I take plain text notes and push it to the Miki repo, whereupon an action is kicked off to recompile and publish this site.
+It is a Rails 7.1 app (Ruby 3.2.2, SQLite). It serves a snapshot of my notes as linked pages, with a D3 graph of how they connect.
 
-## In development environment
+## How content gets here
 
-### Run
+Publishing is manual. Nothing syncs automatically, and there is no GitHub Action.
 
 ```
+~/Documents/GNotes/miki      Notes, written in Obsidian (not a git repo)
+        |  rsync
+lib/assets/nodes             Copy of the notes, committed to this repo
+        |  rails pages:load
+db/production.sqlite3        Built database, committed to this repo
+        |  git push, then git pull on the server
+travis.giggy.com             Reads only the database
+```
+
+`rails pages:load` deletes every page and link, then rebuilds them from the Markdown files:
+
+- The filename becomes the title, and the top-level folder becomes the category.
+- `source:` and `relevant:` at the top of a note, plus any `[[wiki links]]` in its body, become links between pages.
+- Pages are ranked by their incoming links.
+
+A `[[link]]` must exactly match another note's filename (without `.md`). If it doesn't, its text is dropped from the page. The task prints "link not found" for each one.
+
+The task also reads `lib/assets/posts`, but posts are not currently published.
+
+## Development
+
+```
+bundle install
+rails pages:load
 rails s
 ```
 
-### Compile database
+## Publish
 
-Rake task to move note content from text files into a sqlite database.
+**This repo is public.** Copy only the `miki` folder, never all of `GNotes`, which also holds private notes.
 
-```
-rails pages:load
-```
+1. Preview the copy. `--delete` removes notes here that no longer exist in `miki`, so check the list first. Keep the trailing slashes.
 
-## Deploy
+   ```
+   rsync -avhn --delete --exclude .DS_Store ~/Documents/GNotes/miki/ lib/assets/nodes/
+   ```
 
-Run this command to copy files from iCloud directory to the `GBlog` repo:
-```
-rsync -avh --delete "source folder" "destination folder"
-```
+2. Run it again without the `n` to copy the files.
 
-Run this command to populate the production database
-```
-RAILS_ENV=production rails pages:load
-```
+   ```
+   rsync -avh --delete --exclude .DS_Store ~/Documents/GNotes/miki/ lib/assets/nodes/
+   ```
 
-Push to github repo
-```
-git add .
-git commit -m "FOO"
-git push
-```
+3. Rebuild the production database.
 
-SSH into web server
-```
-ssh redatavpn
-```
+   ```
+   RAILS_ENV=production rails pages:load
+   ```
 
-Attach to screen, stop web server, refresh content, re-start web server
-```
-screen -ls gblog     # List screen sessions
-screen -r gblog      # Attach to the gblog screen session
-<stop server: ctrl-c>
-git pull
-RAILS_ENV=production rails s
-<detach from screen: ctrl-a, d>
-```
+4. Review, commit and push.
 
-Reload site to ensure new content is present.
+   ```
+   git status
+   git add lib/assets/nodes db
+   git commit -m "Update content"
+   git push
+   ```
+
+5. Update the server.
+
+   ```
+   ssh redatavpn
+   screen -r gblog              # Attach to the running site
+   # Ctrl-C to stop the server
+   git pull
+   RAILS_ENV=production rails s
+   # Ctrl-A, then D to detach
+   ```
+
+6. Reload the site and check that the new content is there.
+
+## Related repos
+
+- [tgig/gigablog](https://github.com/tgig/gigablog): the previous version of this site (Python, hosted on S3). No longer used.
+- [tgig/Miki](https://github.com/tgig/Miki): used to feed notes to the old site automatically. Its content dates from July 2023, and it does not feed this site.
